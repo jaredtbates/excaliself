@@ -39,6 +39,10 @@ export type ExportOptions = {
   padding: number
   /** Multiplies the SVG's width and height; the viewBox stays. */
   scale: number
+  /** The scene area to draw, in place of the elements' bounds and padding. */
+  bounds?: Bounds
+  /** Preview backgrounds that clip their children and draw with the embeds. */
+  wireframeIds?: ReadonlySet<string>
   /**
    * "svg" embeds the fonts. "png" leaves them out and names them as the
    * rasterizer knows them; it gets the files in `fontFiles`.
@@ -291,7 +295,10 @@ function renderElement(scene: Scene, element: Element): string {
   const transform = `translate(${offsetX} ${offsetY}) rotate(${degree} ${cx} ${cy})`
   const frame = element.frameId ? byId.get(element.frameId) : undefined
   const containingFrame =
-    frame && FRAME_TYPES.has(frame.type) ? frame : undefined
+    frame &&
+    (FRAME_TYPES.has(frame.type) || scene.options.wireframeIds?.has(frame.id))
+      ? frame
+      : undefined
   const opacity = ((containingFrame?.opacity ?? 100) * element.opacity) / 10000
   const opacityAttrs =
     opacity !== 1 ? { "stroke-opacity": opacity, "fill-opacity": opacity } : {}
@@ -656,7 +663,7 @@ export async function renderSvg(
     .filter((element) => !element.isDeleted)
     .map(readElement)
     .filter((element) => DRAWN_TYPES.has(element.type))
-  if (elements.length === 0) return null
+  if (elements.length === 0 && !options.bounds) return null
   const byId = new Map(elements.map((element) => [element.id, element]))
 
   const forRender = elements.flatMap((element) =>
@@ -689,14 +696,18 @@ export async function renderSvg(
     bounds[2] = Math.max(bounds[2], x2)
     bounds[3] = Math.max(bounds[3], y2)
   }
-  const { padding } = options
-  const width = bounds[2] - bounds[0] + padding * 2
-  const height = bounds[3] - bounds[1] + padding * 2
-  scene.offsetX = -bounds[0] + padding
-  scene.offsetY = -bounds[1] + padding
+  const padding = options.bounds ? 0 : options.padding
+  const area = options.bounds ?? bounds
+  const width = area[2] - area[0] + padding * 2
+  const height = area[3] - area[1] + padding * 2
+  scene.offsetX = -area[0] + padding
+  scene.offsetY = -area[1] + padding
 
   const frameClips = elements
-    .filter((element) => FRAME_TYPES.has(element.type))
+    .filter(
+      (element) =>
+        FRAME_TYPES.has(element.type) || options.wireframeIds?.has(element.id),
+    )
     .map((frame) =>
       tag(
         "clipPath",
@@ -705,19 +716,26 @@ export async function renderSvg(
           transform: `translate(${frame.x + scene.offsetX} ${frame.y + scene.offsetY}) rotate(${(180 * frame.angle) / Math.PI} ${frame.width / 2} ${frame.height / 2})`,
           width: frame.width,
           height: frame.height,
-          rx: FRAME_STYLE.radius,
-          ry: FRAME_STYLE.radius,
+          rx: FRAME_TYPES.has(frame.type) ? FRAME_STYLE.radius : 0,
+          ry: FRAME_TYPES.has(frame.type) ? FRAME_STYLE.radius : 0,
         }),
       ),
     )
 
   // Bound text draws right after its container; embeds draw on top.
-  const order = [
-    ...forRender.filter((element) => !IFRAME_TYPES.has(element.type)),
-    ...forRender.filter((element) => IFRAME_TYPES.has(element.type)),
-  ]
+  const order: Element[] = []
+  const embeds: Element[] = []
+  for (const element of forRender) {
+    if (
+      IFRAME_TYPES.has(element.type) ||
+      options.wireframeIds?.has(element.id) ||
+      (element.frameId && options.wireframeIds?.has(element.frameId))
+    )
+      embeds.push(element)
+    else order.push(element)
+  }
   const body: string[] = []
-  for (const element of order) {
+  for (const element of order.concat(embeds)) {
     if (
       element.type === "text" &&
       element.containerId &&
