@@ -5,11 +5,11 @@ import { eq } from "drizzle-orm"
 import { expect, test, vi } from "vitest"
 import { demoAdmin } from "@/db/demo-content"
 import { createPreviewDb } from "@/db/preview"
-import { drawings, libraryItems } from "@/db/schema"
+import { drawings, libraryItems, users } from "@/db/schema"
 import { listUpdates } from "@/features/list-updates/hub"
 import { LIBRARY_CHANGED } from "@/features/list-updates/protocol"
 import { listLibraryItems, planLibraryPlacements } from "./library"
-import { createMcpServer } from "./tools"
+import { createMcpServer, type Member } from "./tools"
 
 // No live rooms in this test; don't initialize the app's database singleton.
 vi.mock("@/db", () => ({ db: undefined }))
@@ -95,9 +95,12 @@ test("lists items with their size and places independent copies", async () => {
 const origin = "http://localhost"
 
 /** Runs one tool call on a fresh server, as each /api/mcp request does. */
-function client(db: Awaited<ReturnType<typeof createPreviewDb>>) {
+function client(
+  db: Awaited<ReturnType<typeof createPreviewDb>>,
+  member: Omit<Member, "client"> = demoAdmin,
+) {
   const call = async (name: string, args: Record<string, unknown>) => {
-    const server = createMcpServer(db, { ...demoAdmin, client: "test" }, origin)
+    const server = createMcpServer(db, { ...member, client: "test" }, origin)
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,
       sessionIdGenerator: undefined,
@@ -199,6 +202,18 @@ const libraryFile = (...items: unknown[]) => ({
   source: "https://excalidraw.com",
   libraryItems: items,
 })
+
+test("import_library refuses members outside Team without adding items", async () => {
+  const db = await createPreviewDb()
+  const member = { id: "client", name: "Client", email: "client@example.com" }
+  await db.insert(users).values(member)
+  const result = await client(db, member).call("import_library", {
+    library: libraryFile(label("h1", "H1")),
+  })
+  expect(result.isError).toBe(true)
+  expect(result.text).toContain("only for members of Team")
+  expect(await db.select().from(libraryItems)).toEqual([])
+}, 30_000)
 
 test("import_library adds items members can list and place, and a retry adds nothing", async () => {
   const db = await createPreviewDb()

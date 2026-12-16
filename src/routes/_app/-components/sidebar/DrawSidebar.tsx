@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { File, Folder, PanelLeft, Plus, Search, Trash2 } from "lucide-react"
 import { useEffect, useMemo } from "react"
 import { Mark } from "@/components/identity"
+import { useSharedSpaces, useSpaceInfo } from "@/components/space-label"
 import { KEYCAP_CLASS } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -19,9 +20,9 @@ import {
   SidebarMenu,
   useSidebar,
 } from "@/components/ui/sidebar"
-import type { Space } from "@/db/schema"
 import { drawingsQueryOptions } from "@/features/drawings/queries"
 import { foldersQueryOptions } from "@/features/folders/queries"
+import { PRIVATE_SPACE, type Space } from "@/features/spaces/space-ids"
 import { useIsApplePlatform } from "@/hooks/use-is-apple-platform"
 import { cn } from "@/lib/utils"
 import { m } from "@/paraglide/messages"
@@ -31,7 +32,7 @@ import { useCreateDialog } from "../CreateDialog"
 import { GitHubStarPrompt } from "./GitHubStarPrompt"
 import { SidebarNav, SidebarNavItem } from "./SidebarNav"
 import { type SidebarUser, SidebarUserMenu } from "./SidebarUserMenu"
-import { SpaceSegments } from "./SpaceSegments"
+import { SpaceRail, SpaceSegments } from "./SpaceSegments"
 import { StarredSection } from "./StarredSection"
 import { useSpaceSwipe } from "./space-gestures"
 import { TreeNodeItem } from "./TreeNodeItem"
@@ -43,15 +44,16 @@ import {
 } from "./tree"
 import { SidebarDnDProvider, useSidebarDnD } from "./use-sidebar-dnd"
 
-const bySpace = <T extends { space: Space }>(rows: T[]) => ({
-  private: rows.filter((row) => row.space === "private"),
-  team: rows.filter((row) => row.space === "team"),
-})
+const inSpace = <T extends { space: Space }>(rows: T[], space: Space) =>
+  rows.filter((row) => row.space === space)
 
 export function DrawSidebar({ user }: { user: SidebarUser }) {
   const { data: drawings = [] } = useQuery(drawingsQueryOptions())
   const { data: folders = [] } = useQuery(foldersQueryOptions())
-  const { activeSpace } = useActiveSpace()
+  const { activeSpace, sharedSpace } = useActiveSpace()
+  const spaces = useSharedSpaces()
+  const showRail = spaces.length > 1
+  const { label } = useSpaceInfo()(activeSpace ?? PRIVATE_SPACE)
   const { openCreateDrawingDialog } = useCreateDialog()
   const { openCommandPalette } = useCommandPalette()
   const isApplePlatform = useIsApplePlatform()
@@ -80,103 +82,120 @@ export function DrawSidebar({ user }: { user: SidebarUser }) {
     [folders],
   )
 
-  const drawingsBySpace = useMemo(() => bySpace(drawings), [drawings])
-  const foldersBySpace = useMemo(() => bySpace(folders), [folders])
-
   return (
     <SidebarDnDProvider drawings={drawings} foldersById={foldersById}>
-      {/* p-0 drops the inset variant's outer padding so the sidebar content
-          spans the full 240px, flush with the chrome — per the prototype. */}
       <Sidebar collapsible="offcanvas" variant="inset" className="p-0">
-        <SidebarHeader className="gap-0 px-2 pt-2 pb-0.5">
-          {/* The link's and toggle's click-target padding is pulled out of
-              the layout flow (-my) so the header keeps the mockup's height. */}
-          <div className="flex items-center px-2 py-1.5">
-            <Link
-              to="/draw"
-              className="-mx-1 -my-0.5 flex items-center gap-2.5 rounded-md px-1 py-0.5 focus-visible:bg-sidebar-accent focus-visible:outline-none"
-            >
-              <Mark className="h-5 w-auto shrink-0 text-iris" />
-              <span className="text-sm font-semibold tracking-[-0.01em] text-foreground">
-                Excaliself
-              </span>
-            </Link>
-            <SidebarToggle />
-          </div>
-        </SidebarHeader>
-
-        <div className="px-2 pt-1 pb-1.5">
-          <button
-            type="button"
-            data-tour="new-drawing"
-            onClick={() => openCreateDrawingDialog()}
-            className={cn(
-              KEYCAP_CLASS,
-              "flex w-full items-center justify-center gap-1.5 py-2 text-[13px] font-medium",
-            )}
-          >
-            <Plus className="h-3 w-3 text-iris" strokeWidth={2.5} />
-            {m.sidebar_new_drawing()}
-            <Kbd>N</Kbd>
-          </button>
-        </div>
-
-        {/* Styled like a search field but it's a palette trigger — no inline
-            tree filter remains (spec §2.3). */}
-        <div className="px-2 pb-1">
-          <button
-            type="button"
-            data-tour="search"
-            onClick={openCommandPalette}
-            className="flex w-full items-center gap-2 rounded-md bg-well px-2.5 py-2 text-[13px] text-muted-foreground/70 shadow-well transition-colors hover:bg-well-hover hover:text-muted-foreground focus-visible:bg-well-hover focus-visible:outline-none"
-          >
-            <Search
-              className="h-3.25 w-3.25 shrink-0 text-muted-foreground/50"
-              strokeWidth={2.5}
-            />
-            <span className="flex-1 truncate text-left">
-              {m.sidebar_search()}
-            </span>
-            <Kbd>{isApplePlatform ? "⌘K" : "Ctrl K"}</Kbd>
-          </button>
-        </div>
-
-        {activeSpace && <SpaceSegments activeSpace={activeSpace} />}
-
-        <SidebarNav />
-
-        {activeSpace ? (
-          <SpaceTrack
-            activeSpace={activeSpace}
-            drawingsBySpace={drawingsBySpace}
-            foldersBySpace={foldersBySpace}
-          />
-        ) : (
-          // Solo instance: today's sidebar, one scroll region, no track.
-          <SidebarContent className="gap-0 pt-0.5 [scrollbar-width:none]">
-            <SpaceBody space="private" drawings={drawings} folders={folders} />
-          </SidebarContent>
-        )}
-
-        <SidebarFooter className="gap-0 p-2">
-          {user.isAdmin && (
-            <GitHubStarPrompt
-              userId={user.id}
-              createdAt={user.createdAt}
-              drawingCount={drawings.length}
-            />
+        <div className="flex min-h-0 flex-1">
+          {showRail && activeSpace && (
+            <SpaceRail activeSpace={activeSpace} spaces={spaces} />
           )}
-          {/* Pinned below the scroll region — Trash stays reachable no
+          <div className="flex min-w-0 flex-1 flex-col">
+            <SidebarHeader className="gap-0 px-2 pt-2 pb-0.5">
+              {/* The link's and toggle's click-target padding is pulled out of
+              the layout flow (-my) so the header keeps the mockup's height. */}
+              <div className="flex items-center px-2 py-1.5">
+                <Link
+                  to="/draw"
+                  search={
+                    showRail && activeSpace ? { space: activeSpace } : undefined
+                  }
+                  title={showRail ? label : undefined}
+                  className="-mx-1 -my-0.5 flex min-w-0 items-center gap-2.5 rounded-md px-1 py-0.5 focus-visible:bg-sidebar-accent focus-visible:outline-none"
+                >
+                  <Mark className="h-5 w-auto shrink-0 text-iris" />
+                  <span className="truncate text-sm font-semibold tracking-[-0.01em] text-foreground">
+                    {showRail ? label : "Excaliself"}
+                  </span>
+                </Link>
+                <SidebarToggle />
+              </div>
+            </SidebarHeader>
+
+            <div className="px-2 pt-1 pb-1.5">
+              <button
+                type="button"
+                data-tour="new-drawing"
+                onClick={() => openCreateDrawingDialog()}
+                className={cn(
+                  KEYCAP_CLASS,
+                  "flex w-full items-center justify-center gap-1.5 py-2 text-[13px] font-medium",
+                )}
+              >
+                <Plus className="h-3 w-3 text-iris" strokeWidth={2.5} />
+                {m.sidebar_new_drawing()}
+                <Kbd>N</Kbd>
+              </button>
+            </div>
+
+            {/* Styled like a search field but it's a palette trigger — no inline
+            tree filter remains (spec §2.3). */}
+            <div className="px-2 pb-1">
+              <button
+                type="button"
+                data-tour="search"
+                onClick={openCommandPalette}
+                className="flex w-full items-center gap-2 rounded-md bg-well px-2.5 py-2 text-[13px] text-muted-foreground/70 shadow-well transition-colors hover:bg-well-hover hover:text-muted-foreground focus-visible:bg-well-hover focus-visible:outline-none"
+              >
+                <Search
+                  className="h-3.25 w-3.25 shrink-0 text-muted-foreground/50"
+                  strokeWidth={2.5}
+                />
+                <span className="flex-1 truncate text-left">
+                  {m.sidebar_search()}
+                </span>
+                <Kbd>{isApplePlatform ? "⌘K" : "Ctrl K"}</Kbd>
+              </button>
+            </div>
+
+            {!showRail && activeSpace && sharedSpace && (
+              <SpaceSegments
+                activeSpace={activeSpace}
+                sharedSpace={sharedSpace}
+              />
+            )}
+
+            <SidebarNav />
+
+            {activeSpace && sharedSpace ? (
+              <SpaceTrack
+                activeSpace={activeSpace}
+                sharedSpace={sharedSpace}
+                slide={!showRail}
+                drawings={drawings}
+                folders={folders}
+              />
+            ) : (
+              // Solo instance: today's sidebar, one scroll region, no track.
+              <SidebarContent className="gap-0 pt-0.5 [scrollbar-width:none]">
+                <SpaceBody
+                  space={PRIVATE_SPACE}
+                  drawings={drawings}
+                  folders={folders}
+                />
+              </SidebarContent>
+            )}
+
+            <SidebarFooter className="gap-0 p-2">
+              {user.isAdmin && (
+                <GitHubStarPrompt
+                  userId={user.id}
+                  createdAt={user.createdAt}
+                  drawingCount={drawings.length}
+                />
+              )}
+              {/* Pinned below the scroll region — Trash stays reachable no
               matter how tall the tree grows (spec §2.3). */}
-          <SidebarMenu className="gap-0">
-            <SidebarNavItem
-              to="/trash"
-              label={m.sidebar_trash()}
-              icon={Trash2}
-            />
-          </SidebarMenu>
-          <SidebarUserMenu user={user} />
-        </SidebarFooter>
+              <SidebarMenu className="gap-0">
+                <SidebarNavItem
+                  to="/trash"
+                  label={m.sidebar_trash()}
+                  icon={Trash2}
+                />
+              </SidebarMenu>
+              <SidebarUserMenu user={user} />
+            </SidebarFooter>
+          </div>
+        </div>
       </Sidebar>
     </SidebarDnDProvider>
   )
@@ -189,7 +208,7 @@ function SidebarToggle() {
       type="button"
       onClick={toggleSidebar}
       aria-label={m.sidebar_toggle()}
-      className="-m-1.5 ml-auto rounded-md p-1.5 text-muted-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-muted-foreground focus-visible:bg-sidebar-accent focus-visible:outline-none"
+      className="-m-1.5 ml-auto shrink-0 rounded-md p-1.5 text-muted-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-muted-foreground focus-visible:bg-sidebar-accent focus-visible:outline-none"
     >
       <PanelLeft className="h-3.5 w-3.5" />
     </button>
@@ -197,30 +216,38 @@ function SidebarToggle() {
 }
 
 /**
- * Variant A's track: one pane per space side by side, sliding to the active
- * one. A horizontal swipe over it switches space.
+ * Keep both panes mounted for scrolling and drag-and-drop. Only the
+ * horizontal switch slides between them. The rail switches instantly.
  */
 function SpaceTrack({
   activeSpace,
-  drawingsBySpace,
-  foldersBySpace,
+  sharedSpace,
+  slide,
+  drawings,
+  folders,
 }: {
   activeSpace: Space
-  drawingsBySpace: Record<Space, Drawing[]>
-  foldersBySpace: Record<Space, FolderModel[]>
+  sharedSpace: string
+  slide: boolean
+  drawings: Drawing[]
+  folders: FolderModel[]
 }) {
   const { setActiveSpace } = useActiveSpace()
-  const onWheel = useSpaceSwipe(setActiveSpace)
+  const onWheel = useSpaceSwipe((right) =>
+    setActiveSpace(right ? sharedSpace : PRIVATE_SPACE),
+  )
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden" onWheel={onWheel}>
       <div
         className={cn(
-          "flex h-full w-[200%] transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none",
-          activeSpace === "team" && "-translate-x-1/2",
+          "flex h-full w-[200%]",
+          slide &&
+            "motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.2,0.8,0.2,1)]",
+          activeSpace !== PRIVATE_SPACE && "-translate-x-1/2",
         )}
       >
-        {(["private", "team"] as const).map((space) => (
+        {[PRIVATE_SPACE, sharedSpace].map((space) => (
           // Each pane scrolls on its own; the hidden one is out of reach.
           <div
             key={space}
@@ -230,8 +257,8 @@ function SpaceTrack({
           >
             <SpaceBody
               space={space}
-              drawings={drawingsBySpace[space]}
-              folders={foldersBySpace[space]}
+              drawings={inSpace(drawings, space)}
+              folders={inSpace(folders, space)}
             />
           </div>
         ))}

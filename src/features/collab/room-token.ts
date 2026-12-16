@@ -1,9 +1,10 @@
-// Token → room, with the same access checks as the share page.
+// Token → room for link visitors and members editing their own drawings.
 
 import type { Db } from "@/db"
+import { TEAM_SPACE } from "@/db/schema"
 import { resolveShareAccess } from "@/features/shares/access"
 import { resolveShareForRoom } from "@/features/shares/store"
-import { canAccess } from "@/features/spaces/access"
+import { canAccess, memberSpaces } from "@/features/spaces/access"
 import { auth } from "@/lib/auth"
 import { memberDisplayName } from "./identity"
 import type { ParticipantIdentity } from "./room-session"
@@ -22,9 +23,17 @@ export async function resolveRoomForToken(
     token ? resolveShareForRoom(db, token) : null,
     auth.api.getSession({ headers }),
   ])
+  if (!share) return { status: "refused" }
   const user = session?.user ?? null
-  const access = resolveShareAccess({ share, hasSession: user !== null })
-  if (access !== "ok" || !share) return { status: "refused" }
+  const spaces = user ? await memberSpaces(db, user.id) : new Set<string>()
+  // Private owners join through the token even when they're outside Team.
+  const hasDirectAccess =
+    user !== null && canAccess(share.drawing, { id: user.id, spaces })
+  const visitor =
+    user === null ? "anonymous" : spaces.has(TEAM_SPACE) ? "team" : "other"
+  const viewer = hasDirectAccess ? "direct" : visitor
+  if (resolveShareAccess({ share, viewer }) !== "ok")
+    return { status: "refused" }
 
   return {
     status: "ok",
@@ -35,10 +44,8 @@ export async function resolveRoomForToken(
       sessionId: session?.session.id ?? null,
       displayName: user ? memberDisplayName(user) : null,
       image: user?.image ?? null,
-      // A member who can open the drawing (its creator) edits on any link.
-      canEdit:
-        share.permission === "edit" ||
-        (user !== null && canAccess(share.drawing, user.id)),
+      canEdit: hasDirectAccess || share.permission === "edit",
+      spaces,
     },
   }
 }

@@ -158,9 +158,10 @@ client still works, but you can't open the app.
 - `export_drawing` exports a drawing as a PNG or SVG image, for example to put
   it in your documentation. `export_scene` exports it as an `.excalidraw`
   file. See [Export a drawing](#export-a-drawing).
-- `create_drawing` makes a new drawing in your private space or in Team,
-  optionally in a folder. Use Team library items on their own or combine them
-  with shapes, arrows, [clickable HTML screens](#connect-html-screens) and a Mermaid flowchart.
+- `create_drawing` makes a new drawing in your private space or in a
+  [shared space](/docs/team-space/) you are in, optionally in a folder. Use
+  Team library items on their own or combine them with shapes, arrows,
+  [clickable HTML screens](#connect-html-screens) and a Mermaid flowchart.
   Mermaid `style` lines color the nodes (`fill` and `stroke`, as hex or named colors).
 - `import_scene` makes a new drawing from a `.excalidraw` file, as
   Excalidraw's **Save to file** writes it, with its images. It takes an
@@ -168,13 +169,15 @@ client still works, but you can't open the app.
   be up to 4 MB. The server refuses a scene that Excalidraw can't open, and
   tells the client why. Images that the file does not carry show as
   placeholders.
-- `list_library_items` lists the items in your [Team library](/docs/team-library/):
+- `list_library_items` lists the items in your [Team library](/docs/team-library/),
+  if you are in Team:
   each item's ID, name, element types, a text sample, and size. To place copies,
   pass `libraryItems: [{ id, x, y }]` to `create_drawing` or `edit_drawing`.
   `x` and `y` set the top-left corner of each copy. Items with images can't
   be placed, because the library does not keep image files.
-- `import_library` adds the items of a `.excalidrawlib` file to the Team
-  library. Every member sees them in the Library panel right away. It returns
+- Team members can use `import_library` to add the items of a
+  `.excalidrawlib` file to the Team library. They appear in every Team
+  member’s Library panel right away. The tool returns
   each item's ID with the same details as `list_library_items`, so the client
   can place them at once. Each item can have up to 500 native elements. If
   any item contains an image or cannot be placed, the whole import fails and
@@ -187,10 +190,10 @@ client still works, but you can't open the app.
   you click **Apply**.
   See [Change a drawing](#change-a-drawing). `get_drawing_edit` tells the
   client whether you applied it.
-- `create_folder` makes a folder in your private space or in Team, optionally
-  inside another folder.
+- `create_folder` makes a folder in your private space or in a shared space
+  you are in, optionally inside another folder.
 - `move_drawing` moves a drawing into a folder, or to the top of its space. A
-  drawing cannot move between your private space and Team.
+  drawing cannot move to another space.
 - `trash_drawing` and `trash_folder` move a drawing, or a folder with
   everything in it, to the trash. `restore_drawing` and `restore_folder` take
   them out again.

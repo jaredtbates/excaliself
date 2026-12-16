@@ -199,7 +199,7 @@ The tools:
 - `list_library_items` lists the items in the Team library. Pass their IDs
   and positions to `create_drawing` or `edit_drawing` to place copies.
 - `import_library` adds the items of a `.excalidrawlib` file to the Team
-  library, where every member sees them, and returns their IDs.
+  library, where every Team member sees them, and returns their IDs.
 - `edit_drawing` proposes a change to a drawing: shapes, text, and arrows to
   add, change, or remove. Nothing changes until you click **Apply** on the
   drawing. `get_drawing_edit` tells the client whether you applied it.
